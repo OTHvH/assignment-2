@@ -91,6 +91,7 @@ type TypeResult = Result<(), TypeError>;
 /// pre-registered.
 pub struct Typechecker {
     pub symtab: SymbolTable,
+    errors: Vec<TypeError>,
 }
 
 impl Default for Typechecker {
@@ -112,22 +113,42 @@ impl Typechecker {
             ret_type: vec![Type::Int],
         };
         symtab.add_fun("length".to_string(), length_f_type, true);
-        Typechecker { symtab }
+        Typechecker {
+            symtab,
+            errors: Vec::new(),
+        }
     }
 
     /// Entry point: typechecks an entire program.
     ///
     /// First registers all top-level names, then checks each declaration body.
     pub fn typecheck(&mut self, prog: &Program) -> TypeResult {
-        for decl in &prog.decls {
-            self.add_top_level(decl)?;
+        match self.typecheck_all(prog).into_iter().next() {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
-        debug!(sym_tab = %self.symtab, "Top-Level SymbolTable");
-        for decl in &prog.decls {
-            self.typecheck_declarations(decl)?
+    }
+
+    pub fn typecheck_all(&mut self, prog: &Program) -> Vec<TypeError> {
+        self.errors.clear();
+
+        for declaration in &prog.decls {
+            if let Err(error) = self.add_top_level(declaration) {
+                self.errors.push(error);
+            }
         }
-        debug!(sym_tab = %self.symtab, "Final SymbolTable");
-        Ok(())
+
+        if !self.errors.is_empty() {
+            return std::mem::take(&mut self.errors);
+        }
+
+        for declaration in &prog.decls {
+            if let Err(error) = self.typecheck_declarations(declaration) {
+                self.errors.push(error);
+            }
+        }
+
+        std::mem::take(&mut self.errors)
     }
 
     /// Registers a top-level declaration (function signature or record type)
@@ -323,7 +344,13 @@ impl Typechecker {
 
         // If functin has return type then the body has to have type void
         // otherwise just return it
+        let errors_before = self.errors.len();
         let block_t = self.typecheck_block(&fun.body, &tuple_ret_t)?;
+
+        if self.errors.len() > errors_before {
+            return Ok(());
+        }
+
         if !ret_t.is_empty() && block_t != StatementType::Void {
             return Err(TypeError::Generic {
                 msg: "Function block does not have void as its type!".to_string(),
@@ -397,23 +424,59 @@ impl Typechecker {
     }
 
     fn typecheck_block(&mut self, block: &Block, ret_t: &Type) -> Result<StatementType, TypeError> {
-        if block.stmts.is_empty() {
-            return Ok(StatementType::Unit);
-        }
-        let (last_stmt, preceding_stmts) = block.stmts.split_last().unwrap();
-        // All except last have to have type unit
-        for s in preceding_stmts {
-            let stmt_t = self.typecheck_statement(s, ret_t)?;
-            if stmt_t != StatementType::Unit {
-                return Err(TypeError::Generic {
-                    msg: "This statement always returns, so the statements after it are unreachable"
+        let mut flow = StatementType::Unit;
+        let mut reported_unreachable = false;
+
+        for statement in &block.stmts {
+            if flow == StatementType::Void && !reported_unreachable {
+                self.errors.push(TypeError::Generic {
+                    msg: "This statement is unreachable because an earlier statement always returns"
                         .to_string(),
-                    span: s.span.clone(),
+                    span: statement.span.clone(),
                 });
+
+                reported_unreachable = true;
+            }
+
+            match self.typecheck_statement(statement, ret_t) {
+                Ok(statement_flow) => {
+                    if flow != StatementType::Void {
+                        flow = statement_flow;
+                    }
+                }
+                Err(error) => self.errors.push(error),
             }
         }
-        // Result of Block is result of last stmt
-        self.typecheck_statement(last_stmt, ret_t)
+
+        Ok(flow)
+    }
+
+    fn check_boolean_guard(&mut self, guard: &Expression, construct: &str) {
+        match self.typecheck_expression(guard) {
+            Ok(Type::Bool) => {}
+            Ok(found) => {
+                self.errors.push(TypeError::MismatchedTypes {
+                    msg: format!("Condition of {construct} has type {found}"),
+                    expected: Type::Bool,
+                    span: guard.span.clone(),
+                });
+            }
+            Err(error) => self.errors.push(error),
+        }
+    }
+
+    fn check_statement_recovering(
+        &mut self,
+        statement: &Statement,
+        ret_t: &Type,
+    ) -> StatementType {
+        match self.typecheck_statement(statement, ret_t) {
+            Ok(flow) => flow,
+            Err(error) => {
+                self.errors.push(error);
+                StatementType::Unit
+            }
+        }
     }
 
     /// Typechecks a statement, returning its [`StatementType`].
@@ -447,36 +510,26 @@ impl Typechecker {
                 then_br,
                 else_br,
             } => {
-                let e_t = self.typecheck_expression(guard)?;
-                if e_t != Type::Bool {
-                    return Err(TypeError::MismatchedTypes {
-                        msg: format!("Guard of If has to have Type bool. Found {}", e_t),
-                        expected: Type::Bool,
-                        span: guard.span.clone(),
-                    });
-                }
+                self.check_boolean_guard(guard, "if");
 
-                let then_t = self.typecheck_statement(then_br, ret_t)?;
-                if let Some(s) = else_br.as_ref() {
-                    let else_t = self.typecheck_statement(s, ret_t)?;
-                    let lub = StatementType::lub(&then_t, &else_t);
-                    Ok(lub)
-                }
-                // No else branch then if has to be unit since it can be skipped
-                else {
-                    Ok(StatementType::Unit)
-                }
+                let then_flow = self.check_statement_recovering(then_br, ret_t);
+
+                let flow = match else_br.as_deref() {
+                    Some(else_statement) => {
+                        let else_flow =
+                            self.check_statement_recovering(else_statement, ret_t);
+
+                        StatementType::lub(&then_flow, &else_flow)
+                    }
+                    None => StatementType::Unit,
+                };
+
+                Ok(flow)
             }
             StatementKind::While { guard, body } => {
-                let e_t = self.typecheck_expression(guard)?;
-                if e_t != Type::Bool {
-                    return Err(TypeError::MismatchedTypes {
-                        msg: format!("Guard of While has to have Type bool. Found {}", e_t),
-                        expected: Type::Bool,
-                        span: guard.span.clone(),
-                    });
-                }
-                self.typecheck_statement(body, ret_t)?;
+                self.check_boolean_guard(guard, "while");
+                self.check_statement_recovering(body, ret_t);
+
                 Ok(StatementType::Unit)
             }
             StatementKind::Procedure { name, args } => {
@@ -737,7 +790,17 @@ impl Typechecker {
     //#[instrument(skip(self), level = "debug")]
     pub fn typecheck_expression(&mut self, expr: &Expression) -> Result<Type, TypeError> {
         let e = match &expr.kind {
-            ExpressionKind::Var(name) => self.symtab.get(name).t.clone(),
+            ExpressionKind::Var(name) => {
+                match self.symtab.get_opt(name) {
+                    Some(entry) => entry.t.clone(),
+                    None => {
+                        return Err(TypeError::Generic {
+                            msg: format!("Type information is unavailable for variable {name}"),
+                            span: expr.span.clone(),
+                        });
+                    }
+                }
+            }
             ExpressionKind::Int(_) => Type::Int,
             ExpressionKind::Bool(_) => Type::Bool,
             ExpressionKind::ArrayLit(es) => {

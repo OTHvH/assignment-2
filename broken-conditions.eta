@@ -1,0 +1,13 @@
+main(): int {
+    if 1 {
+        a: int = true
+    } else {
+        b: bool = 7
+    }
+
+    while 2 {
+        c: int = false
+    }
+
+    return 0
+}

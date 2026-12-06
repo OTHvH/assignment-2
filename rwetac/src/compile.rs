@@ -142,18 +142,42 @@ pub fn compile(
 
     let _tcheck_span = span!(Level::INFO, "Typecheck").entered();
     let mut typechecker = Typechecker::new();
+    let type_errors = typechecker.typecheck_all(&ast);
 
-    typechecker.typecheck(&ast).map_err(|e| {
-        let msg = match e {
-            crate::typecheck::TypeError::MismatchedTypes { msg, span, .. }
-            | crate::typecheck::TypeError::Generic { msg, span } => {
-                let (line, col) = source_map.get_span_location(&span);
-                format!("Type Error at {}:{}.  {}", line, col, msg)
-            }
-        };
+    if !type_errors.is_empty() {
+        let error_count = type_errors.len();
 
-        anyhow::anyhow!("Typechecking failed: {}", msg)
-    })?;
+        for error in type_errors {
+            let (message, span) = match error {
+                crate::typecheck::TypeError::MismatchedTypes {
+                    msg,
+                    expected,
+                    span,
+                } => (format!("{msg}. Expected {expected}"), span),
+
+                crate::typecheck::TypeError::Generic { msg, span } => {
+                    (msg, span)
+                }
+            };
+
+            let diagnostic = Diagnostic {
+                severity: Severity::Error,
+                message: "type checking failed".to_string(),
+                primary: Label {
+                    span,
+                    message,
+                },
+                secondary: Vec::new(),
+                help: None,
+            };
+
+            diagnostic.emit(&source_map, &src.display().to_string())?;
+        }
+
+        return Err(anyhow::anyhow!(
+            "compilation stopped after {error_count} type error(s)"
+        ));
+    }
 
     drop(_tcheck_span);
 

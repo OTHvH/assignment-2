@@ -1,0 +1,9 @@
+main(): int {
+    x: int = true
+    flag: bool = 7
+    return 0
+}
+
+other(): bool {
+    return 1
+}
