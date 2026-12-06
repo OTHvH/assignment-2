@@ -1,0 +1,8 @@
+// EXPECT: 45
+main() : int {
+    sum: int = 0
+    for i: int = 0; i < 10; i = i + 1 {
+        sum = sum + i
+    }
+    return sum
+}

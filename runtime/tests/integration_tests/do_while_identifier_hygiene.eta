@@ -1,0 +1,13 @@
+// EXPECT: 7
+main(): int {
+    _do_flag_0: int = 0
+    do {
+        _do_flag_0 = _do_flag_0 + 1
+    } while _do_flag_0 < 3
+
+    do {
+        _do_flag_1: int = 4
+        _do_flag_0 = _do_flag_0 + _do_flag_1
+    } while false
+    return _do_flag_0
+}

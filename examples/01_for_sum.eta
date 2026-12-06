@@ -1,0 +1,29 @@
+// EXPECT: 55
+// Example 1: Arithmetic Progression Sum using for and do/while loops
+//
+// Features demonstrated:
+// - `for` loop initialization `i: int = 1`, bound `i <= n`, and step `i = i + 1`
+// - `do/while` post-condition loop verifying the sum by countdown
+// - Comparison and return of accumulated result
+
+main(): int {
+    n: int = 10
+    sum: int = 0
+    for i: int = 1; i <= n; i = i + 1 {
+        sum = sum + i
+    }
+
+    // Verify sum by decrementing using do/while
+    check: int = sum
+    k: int = n
+    do {
+        check = check - k
+        k = k - 1
+    } while (k > 0)
+
+    // If check == 0, verification succeeded; return sum (55)
+    if (check == 0) {
+        return sum
+    }
+    return -1
+}

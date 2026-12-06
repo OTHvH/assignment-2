@@ -1,0 +1,10 @@
+// EXPECT: 10
+main() : int {
+    count: int = 0
+    x: int = 0
+    do {
+        x = x + 2
+        count = count + 1
+    } while (x < 20)
+    return count
+}

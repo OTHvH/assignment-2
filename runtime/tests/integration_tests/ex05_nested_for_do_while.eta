@@ -1,0 +1,20 @@
+// EXPECT: 57
+// Example 5: Nested loops combining outer for and inner do/while
+//
+// Features demonstrated:
+// - Outer `for` loop iterating across a range of numbers [10, 20]
+// - Inner `do { ... } while (cond)` loop extracting digits of each number
+// - Guaranteed single execution of the inner loop body for each outer iteration
+// - Interaction of multiple loop scopes and nested loop control flow
+
+main(): int {
+    total_digit_sum: int = 0
+    for num: int = 10; num <= 20; num = num + 1 {
+        val: int = num
+        do {
+            total_digit_sum = total_digit_sum + (val % 10)
+            val = val / 10
+        } while (val > 0)
+    }
+    return total_digit_sum
+}

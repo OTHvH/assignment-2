@@ -1,0 +1,5 @@
+/target
+*.wat
+*.wasm
+.DS_Store
+*.snap.new

@@ -1,0 +1,8 @@
+// EXPECT: 100
+main() : int {
+    i: int = 100
+    for i: int = 0; i < 5; i = i + 1 {
+        dummy: int = i
+    }
+    return i
+}

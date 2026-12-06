@@ -1,0 +1,33 @@
+// EXPECT: 21
+// Example 2: Euclidean Algorithm for Greatest Common Divisor using do/while and for
+//
+// Features demonstrated:
+// - `do { ... } while (cond)` post-condition loop for Euclidean algorithm
+// - `for` loop iterating across an array of values to compute cumulative GCD
+// - Multi-loop composition and function calls
+
+gcd(a: int, b: int): int {
+    r: int = 0
+    do {
+        r = a % b
+        a = b
+        b = r
+    } while (b != 0)
+    return a
+}
+
+main(): int {
+    // Array of numbers with common factor 21: [1071, 462, 210, 147]
+    nums: int[4]
+    nums[0] = 1071
+    nums[1] = 462
+    nums[2] = 210
+    nums[3] = 147
+
+    current_gcd: int = nums[0]
+    for i: int = 1; i < 4; i = i + 1 {
+        current_gcd = gcd(current_gcd, nums[i])
+    }
+
+    return current_gcd
+}

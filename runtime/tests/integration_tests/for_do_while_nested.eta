@@ -1,0 +1,12 @@
+// EXPECT: 100
+main() : int {
+    total: int = 0
+    for i: int = 0; i < 10; i = i + 1 {
+        j: int = 0
+        do {
+            total = total + 1
+            j = j + 1
+        } while (j < 10)
+    }
+    return total
+}

@@ -1,0 +1,8 @@
+// EXPECT: 42
+main() : int {
+    x: int = 41
+    do {
+        x = x + 1
+    } while (false)
+    return x
+}

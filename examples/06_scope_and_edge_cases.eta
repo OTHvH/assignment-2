@@ -1,0 +1,36 @@
+// EXPECT: 116
+// Example 6: Scoping, variable shadowing, and post-condition edge cases
+//
+// Features demonstrated:
+// 1. Lexical scoping & shadowing: induction variable declared in `for` (`x: int = 0`)
+//    shadows outer `x: int = 100`, but outer `x` remains unchanged (100) after the loop.
+// 2. Post-condition semantics: `do ... while (cond)` executes its body at least once
+//    even when the condition evaluates to `false` on the very first check.
+// 3. Loop over existing variable: `for` update reusing variable `k` without re-declaring it.
+
+main(): int {
+    // 1. Scoping & Shadowing
+    x: int = 100
+    acc: int = 0
+    for x: int = 0; x < 5; x = x + 1 {
+        acc = acc + x
+    }
+    // Outer x is still 100, acc is 0 + 1 + 2 + 3 + 4 = 10
+
+    // 2. Post-condition loop with initial false condition
+    executed: int = 0
+    cond: bool = false
+    do {
+        executed = executed + 1
+    } while (cond)
+    // executed is 1 (ran once despite cond being false)
+
+    // 3. For loop with existing variable
+    k: int = 0
+    for k = 0; k < 5; k = k + 1 {
+        // empty body or no-op
+    }
+    // k is 5
+
+    return x + acc + executed + k
+}

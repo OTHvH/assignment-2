@@ -1,0 +1,39 @@
+// EXPECT: 361
+// Example 3: Heap array allocation, in-place reversal, and checksum verification
+//
+// Features demonstrated:
+// - Heap array allocation and indexing
+// - Using `for` loop to populate square elements and perform in-place reversal
+// - Using `do/while` loop to compute an array checksum across the reversed array
+
+main(): int {
+    n: int = 6
+    arr: int[6]
+    for i: int = 0; i < n; i = i + 1 {
+        arr[i] = (i + 1) * (i + 1)
+    }
+    // arr is now: [1, 4, 9, 16, 25, 36]
+
+    // In-place reverse using for
+    for i: int = 0; i < n / 2; i = i + 1 {
+        swap: int = arr[i]
+        arr[i] = arr[n - 1 - i]
+        arr[n - 1 - i] = swap
+    }
+    // arr is now: [36, 25, 16, 9, 4, 1]
+
+    // Compute checksum using do/while
+    sum_all: int = 0
+    idx: int = 0
+    do {
+        sum_all = sum_all + arr[idx]
+        idx = idx + 1
+    } while (idx < n)
+    // 36 + 25 + 16 + 9 + 4 + 1 = 91
+
+    // Return (first * 10 + last) if checksum matches 91
+    if (sum_all == 91) {
+        return arr[0] * 10 + arr[5]
+    }
+    return -1
+}
