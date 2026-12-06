@@ -1,0 +1,9 @@
+main(): int {
+    count: int = 0
+
+    do {
+        count = count + 1
+    } while false
+
+    return count
+}

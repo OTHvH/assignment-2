@@ -13,6 +13,7 @@ pretty = "0.12.4"
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3", features = ["env-filter","ansi"] }
 unescaper = "0.1.6"
+unicode-width = "0.2"
 
 
 [dev-dependencies]

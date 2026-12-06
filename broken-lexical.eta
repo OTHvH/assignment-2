@@ -1,0 +1,6 @@
+main(): int {
+    x: int = @;
+    y: int = 999999999999999999999999999999;
+    flag: bool = 7
+    return 0
+}

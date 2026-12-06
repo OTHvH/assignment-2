@@ -1,5 +1,6 @@
 use logos::Span;
 use std::io::{self, IsTerminal, Write};
+use unicode_width::UnicodeWidthStr;
 
 use crate::source_map::SourceMap;
 
@@ -11,7 +12,7 @@ pub enum Severity {
     Note,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Label {
     pub span: Span,
     pub message: String,
@@ -74,10 +75,24 @@ impl Diagnostic {
 
 impl Label {
     fn render(&self, source: &SourceMap, filename: &str, marker: char) -> String {
-        let (first_line, column) = source.get_line_column(self.span.start);
+        let (first_line, _) = source.get_line_column(self.span.start);
         let last_byte = self.span.end.saturating_sub(1).max(self.span.start);
         let (last_line, _) = source.get_line_column(last_byte);
         let gutter_width = last_line.to_string().len();
+
+        let column = source
+            .get_line(first_line)
+            .and_then(|(line_start, text)| {
+                let offset = self
+                    .span
+                    .start
+                    .saturating_sub(line_start)
+                    .min(text.len());
+
+                text.get(..offset)
+            })
+            .map(|prefix| expand_tabs(prefix).width() + 1)
+            .unwrap_or(1);
 
         let mut output = format!(" --> {filename}:{first_line}:{column}\n");
 
@@ -92,15 +107,22 @@ impl Label {
             let Some(prefix) = text.get(..start) else {
                 continue;
             };
-            let Some(highlight) = text.get(start..end) else {
+            let Some(through_end) = text.get(..end) else {
                 continue;
             };
 
-            let padding = " ".repeat(prefix.chars().count());
-            let underline = marker.to_string().repeat(highlight.chars().count().max(1));
+            let start_column = expand_tabs(prefix).width();
+            let end_column = expand_tabs(through_end).width();
+            let highlight_width = end_column.saturating_sub(start_column).max(1);
+
+            let padding = " ".repeat(start_column);
+            let underline = marker.to_string().repeat(highlight_width);
+            let displayed_text = expand_tabs(text);
 
             output.push_str(&format!("{:width$} |\n", "", width = gutter_width));
-            output.push_str(&format!("{line:>gutter_width$} | {text}\n"));
+            output.push_str(&format!(
+                "{line:>gutter_width$} | {displayed_text}\n"
+            ));
             output.push_str(&format!(
                 "{:width$} | {padding}{underline}",
                 "",
@@ -116,4 +138,24 @@ impl Label {
 
         output
     }
+}
+
+fn expand_tabs(text: &str) -> String {
+    const TAB_WIDTH: usize = 4;
+
+    let mut output = String::new();
+    let mut column = 0usize;
+
+    for (index, part) in text.split('\t').enumerate() {
+        if index > 0 {
+            let spaces = TAB_WIDTH - column % TAB_WIDTH;
+            output.push_str(&" ".repeat(spaces));
+            column += spaces;
+        }
+
+        output.push_str(part);
+        column += part.width();
+    }
+
+    output
 }

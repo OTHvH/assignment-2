@@ -2,4 +2,4 @@
 source: rwetac/tests/file_tests.rs
 expression: out
 ---
-Failure: Initializer has wrong type. Found bool
+Failure: Initializer has wrong type. Found bool. Expected int

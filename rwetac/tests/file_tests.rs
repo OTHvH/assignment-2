@@ -5,32 +5,58 @@ use rwetac::{lexer, parser, resolver, typecheck};
 fn run_invalid_case(src: &str) -> String {
     let lexer = lexer::Lexer::new(src);
     let mut parser = parser::Parser::new(lexer);
-    match parser.parse_program() {
-        Ok(_) => panic!("Parsing succeeded unexpectedly"),
-        Err(e) => format!("Failure: {}", e),
+
+    let result = parser.parse_program();
+    let mut errors = parser.take_errors();
+
+    if let Err(error) = result {
+        errors.push(error);
     }
+
+    assert!(
+        !errors.is_empty(),
+        "Invalid parser fixture produced no errors"
+    );
+
+    errors
+        .into_iter()
+        .map(|error| format!("Failure: {error}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn run_invalid_case_type(src: &str) -> String {
     let lexer = lexer::Lexer::new(src);
     let mut parser = parser::Parser::new(lexer);
+
+    let result = parser.parse_program();
+    let parse_errors = parser.take_errors();
+
+    assert!(
+        parse_errors.is_empty(),
+        "Semantic fixture contains syntax errors: {parse_errors:?}"
+    );
+
+    let mut ast = result.expect("Semantic fixture failed to parse");
     let mut resolver = resolver::Resolver::new();
+
+    if let Err(error) = resolver.resolve(&mut ast) {
+        return format!("Failure: {}", error.msg);
+    }
+
     let mut tchecker = typecheck::Typechecker::new();
-    let mut ast = parser.parse_program().unwrap();
-    match resolver.resolve(&mut ast) {
-        Ok(_) => (),
-        Err(e) => return format!("Failure: {}", e.msg),
-    }
-    match tchecker.typecheck(&ast) {
-        Ok(_) => panic!("Typechecking succeeded unexpectedly"),
-        Err(e) => {
-            let msg = match e {
-                typecheck::TypeError::MismatchedTypes { msg, .. } => msg,
-                typecheck::TypeError::Generic { msg, .. } => msg,
-            };
-            format!("Failure: {}", msg)
-        }
-    }
+    let errors = tchecker.typecheck_all(&ast);
+
+    assert!(
+        !errors.is_empty(),
+        "Invalid semantic fixture produced no errors"
+    );
+
+    errors
+        .into_iter()
+        .map(|error| format!("Failure: {error}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[test]

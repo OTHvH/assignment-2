@@ -1,0 +1,216 @@
+===== broken-parser.eta =====
+error: parsing failed
+ --> broken-parser.eta:2:14
+  |
+2 |     x: int = ;
+  |              ^ Unexpected Token Semicolon! Message: Expected expression
+error: parsing failed
+ --> broken-parser.eta:3:14
+  |
+3 |     y: int = ;
+  |              ^ Unexpected Token Semicolon! Message: Expected expression
+Error: compilation stopped after 2 error(s)
+PASS broken-parser.eta: 2/2 diagnostics, exit code 1
+
+===== broken-types.eta =====
+error: type checking failed
+ --> broken-types.eta:2:14
+  |
+2 |     x: int = true
+  |              ^^^^ Initializer has wrong type. Found bool. Expected int
+ --> broken-types.eta:2:5
+  |
+2 |     x: int = true
+  |     ------ variable declared here with type int
+help: Provide values compatible with the expected type int.
+error: type checking failed
+ --> broken-types.eta:3:18
+  |
+3 |     flag: bool = 7
+  |                  ^ Initializer has wrong type. Found int. Expected bool
+ --> broken-types.eta:3:5
+  |
+3 |     flag: bool = 7
+  |     ---------- variable declared here with type bool
+help: Provide values compatible with the expected type bool.
+error: type checking failed
+ --> broken-types.eta:8:12
+  |
+8 |     return 1
+  |            ^ Return values have type (int). Expected (bool)
+ --> broken-types.eta:7:1
+  |
+7 | other(): bool {
+  | ----- function declared here with return type (bool)
+help: Provide values compatible with the expected type (bool).
+Error: compilation stopped after 3 error(s)
+PASS broken-types.eta: 3/3 diagnostics, exit code 1
+
+===== broken-conditions.eta =====
+error: type checking failed
+ --> broken-conditions.eta:2:8
+  |
+2 |     if 1 {
+  |        ^ Condition of if has type int. Expected bool
+help: Provide values compatible with the expected type bool.
+error: type checking failed
+ --> broken-conditions.eta:3:18
+  |
+3 |         a: int = true
+  |                  ^^^^ Initializer has wrong type. Found bool. Expected int
+ --> broken-conditions.eta:3:9
+  |
+3 |         a: int = true
+  |         ------ variable declared here with type int
+help: Provide values compatible with the expected type int.
+error: type checking failed
+ --> broken-conditions.eta:5:19
+  |
+5 |         b: bool = 7
+  |                   ^ Initializer has wrong type. Found int. Expected bool
+ --> broken-conditions.eta:5:9
+  |
+5 |         b: bool = 7
+  |         ------- variable declared here with type bool
+help: Provide values compatible with the expected type bool.
+error: type checking failed
+ --> broken-conditions.eta:8:11
+  |
+8 |     while 2 {
+  |           ^ Condition of while has type int. Expected bool
+help: Provide values compatible with the expected type bool.
+error: type checking failed
+ --> broken-conditions.eta:9:18
+  |
+9 |         c: int = false
+  |                  ^^^^^ Initializer has wrong type. Found bool. Expected int
+ --> broken-conditions.eta:9:9
+  |
+9 |         c: int = false
+  |         ------ variable declared here with type int
+help: Provide values compatible with the expected type int.
+Error: compilation stopped after 5 error(s)
+PASS broken-conditions.eta: 5/5 diagnostics, exit code 1
+
+===== broken-mixed.eta =====
+error: parsing failed
+ --> broken-mixed.eta:2:14
+  |
+2 |     x: int = ;
+  |              ^ Unexpected Token Semicolon! Message: Expected expression
+error: type checking failed
+ --> broken-mixed.eta:3:18
+  |
+3 |     flag: bool = 7
+  |                  ^ Initializer has wrong type. Found int. Expected bool
+ --> broken-mixed.eta:3:5
+  |
+3 |     flag: bool = 7
+  |     ---------- variable declared here with type bool
+help: Provide values compatible with the expected type bool.
+Error: compilation stopped after 2 error(s)
+PASS broken-mixed.eta: 2/2 diagnostics, exit code 1
+
+===== broken-assignment.eta =====
+error: type checking failed
+ --> broken-assignment.eta:3:5
+  |
+3 |     x = true
+  |     ^^^^^^^^ Types of LHS and RHS are mismatched. LHS: [Int] RHS: [Bool]
+ --> broken-assignment.eta:2:5
+  |
+2 |     x: int = 0
+  |     ------ variable declared here with type int
+Error: compilation stopped after 1 error(s)
+PASS broken-assignment.eta: 1/1 diagnostics, exit code 1
+
+===== broken-top-level.eta =====
+error: parsing failed
+ --> broken-top-level.eta:1:12
+  |
+1 | bad: int = ;
+  |            ^ Unexpected Token Semicolon! Message: Expected expression
+error: type checking failed
+ --> broken-top-level.eta:4:18
+  |
+4 |     flag: bool = 7
+  |                  ^ Initializer has wrong type. Found int. Expected bool
+ --> broken-top-level.eta:4:5
+  |
+4 |     flag: bool = 7
+  |     ---------- variable declared here with type bool
+help: Provide values compatible with the expected type bool.
+Error: compilation stopped after 2 error(s)
+PASS broken-top-level.eta: 2/2 diagnostics, exit code 1
+
+===== broken-lexical.eta =====
+error: lexical error
+ --> broken-lexical.eta:2:14
+  |
+2 |     x: int = @;
+  |              ^ Invalid token "@"
+error: lexical error
+ --> broken-lexical.eta:3:14
+  |
+3 |     y: int = 999999999999999999999999999999;
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Invalid token "999999999999999999999999999999"
+error: type checking failed
+ --> broken-lexical.eta:4:18
+  |
+4 |     flag: bool = 7
+  |                  ^ Initializer has wrong type. Found int. Expected bool
+ --> broken-lexical.eta:4:5
+  |
+4 |     flag: bool = 7
+  |     ---------- variable declared here with type bool
+help: Provide values compatible with the expected type bool.
+Error: compilation stopped after 3 error(s)
+PASS broken-lexical.eta: 3/3 diagnostics, exit code 1
+
+===== broken-alignment.eta =====
+error: type checking failed
+ --> broken-alignment.eta:2:14
+  |
+2 |     x: int = "界"
+  |              ^^^^ Initializer has wrong type. Found int[]. Expected int
+ --> broken-alignment.eta:2:5
+  |
+2 |     x: int = "界"
+  |     ------ variable declared here with type int
+help: Provide values compatible with the expected type int.
+Error: compilation stopped after 1 error(s)
+PASS broken-alignment.eta: 1/1 diagnostics, exit code 1
+
+===== broken-eof.eta =====
+error: parsing failed
+ --> broken-eof.eta:2:14
+  |
+2 |     x: int = ;
+  |              ^ Unexpected Token Semicolon! Message: Expected expression
+error: parsing failed
+ --> broken-eof.eta:4:1
+  |
+4 | 
+  | ^ Unexpected Token Eof! Message: Expected RBrace
+Error: compilation stopped after 2 error(s)
+PASS broken-eof.eta: 2/2 diagnostics, exit code 1
+
+===== broken-nested.eta =====
+error: parsing failed
+ --> broken-nested.eta:3:18
+  |
+3 |         x: int = ;
+  |                  ^ Unexpected Token Semicolon! Message: Expected expression
+error: type checking failed
+ --> broken-nested.eta:6:18
+  |
+6 |     flag: bool = 7
+  |                  ^ Initializer has wrong type. Found int. Expected bool
+ --> broken-nested.eta:6:5
+  |
+6 |     flag: bool = 7
+  |     ---------- variable declared here with type bool
+help: Provide values compatible with the expected type bool.
+Error: compilation stopped after 2 error(s)
+PASS broken-nested.eta: 2/2 diagnostics, exit code 1
+

@@ -12,7 +12,9 @@
 //! type. This tracks whether control flow can continue past a statement, which is
 //! needed to verify that all function branches return a value.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+use crate::diagnostics::{Diagnostic, Label, Severity};
 
 use tracing::{debug, instrument};
 
@@ -67,11 +69,15 @@ pub enum TypeError {
     },
     /// A general type error without a single expected type.
     Generic { msg: String, span: logos::Span },
+    Diagnostic(Diagnostic),
 }
 
 impl std::fmt::Display for TypeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            TypeError::Diagnostic(diagnostic) => {
+                write!(f, "{}", diagnostic.primary.message)
+            }
             TypeError::MismatchedTypes { msg, .. } | TypeError::Generic { msg, .. } => {
                 write!(f, "{}", msg)
             }
@@ -80,6 +86,43 @@ impl std::fmt::Display for TypeError {
 }
 
 impl std::error::Error for TypeError {}
+
+impl TypeError {
+    pub fn into_diagnostic(self) -> Diagnostic {
+        let (message, span, help) = match self {
+            TypeError::MismatchedTypes {
+                msg,
+                expected,
+                span,
+            } => {
+                let help = format!(
+                    "Provide values compatible with the expected type {expected}."
+                );
+
+                (
+                    format!("{msg}. Expected {expected}"),
+                    span,
+                    Some(help),
+                )
+            }
+
+            TypeError::Generic { msg, span } => (msg, span, None),
+
+            TypeError::Diagnostic(diagnostic) => return diagnostic,
+        };
+
+        Diagnostic {
+            severity: Severity::Error,
+            message: "type checking failed".to_string(),
+            primary: Label {
+                span,
+                message,
+            },
+            secondary: Vec::new(),
+            help,
+        }
+    }
+}
 
 type TypeResult = Result<(), TypeError>;
 
@@ -92,6 +135,8 @@ type TypeResult = Result<(), TypeError>;
 pub struct Typechecker {
     pub symtab: SymbolTable,
     errors: Vec<TypeError>,
+    declaration_spans: HashMap<String, logos::Span>,
+    return_context: Option<Label>,
 }
 
 impl Default for Typechecker {
@@ -116,6 +161,8 @@ impl Typechecker {
         Typechecker {
             symtab,
             errors: Vec::new(),
+            declaration_spans: HashMap::new(),
+            return_context: None,
         }
     }
 
@@ -131,6 +178,15 @@ impl Typechecker {
 
     pub fn typecheck_all(&mut self, prog: &Program) -> Vec<TypeError> {
         self.errors.clear();
+        self.return_context = None;
+        self.declaration_spans.clear();
+
+        for declaration in &prog.decls {
+            if let Declaration::Global(variable) = declaration {
+                self.declaration_spans
+                    .insert(variable.name.clone(), variable.span.clone());
+            }
+        }
 
         for declaration in &prog.decls {
             if let Err(error) = self.add_top_level(declaration) {
@@ -291,6 +347,33 @@ impl Typechecker {
         Ok(())
     }
 
+    fn contains_error_statement(statement: &Statement) -> bool {
+        match &statement.kind {
+            StatementKind::Error => true,
+
+            StatementKind::Compound(block) => {
+                block.stmts.iter().any(Self::contains_error_statement)
+            }
+
+            StatementKind::If {
+                then_br,
+                else_br,
+                ..
+            } => {
+                Self::contains_error_statement(then_br)
+                    || else_br
+                        .as_deref()
+                        .is_some_and(Self::contains_error_statement)
+            }
+
+            StatementKind::While { body, .. } => {
+                Self::contains_error_statement(body)
+            }
+
+            _ => false,
+        }
+    }
+
     /// Typechecks a function: adds parameters to the symbol table, checks the body,
     /// and verifies that the body has [`StatementType::Void`] (i.e. all paths return).
     #[instrument(name="Function", skip(self, fun), fields(n = %fun.name))]
@@ -344,10 +427,27 @@ impl Typechecker {
 
         // If functin has return type then the body has to have type void
         // otherwise just return it
-        let errors_before = self.errors.len();
-        let block_t = self.typecheck_block(&fun.body, &tuple_ret_t)?;
+        let previous_context = self.return_context.replace(Label {
+            span: fun.span.clone(),
+            message: format!(
+                "function declared here with return type {tuple_ret_t}"
+            ),
+        });
 
-        if self.errors.len() > errors_before {
+        let errors_before = self.errors.len();
+        let block_result = self.typecheck_block(&fun.body, &tuple_ret_t);
+
+        self.return_context = previous_context;
+
+        let block_t = block_result?;
+
+        let has_syntax_error = fun
+            .body
+            .stmts
+            .iter()
+            .any(Self::contains_error_statement);
+
+        if self.errors.len() > errors_before || has_syntax_error {
             return Ok(());
         }
 
@@ -479,12 +579,93 @@ impl Typechecker {
         }
     }
 
+    pub fn typecheck_statement(
+        &mut self,
+        stmt: &Statement,
+        ret_t: &Type,
+    ) -> Result<StatementType, TypeError> {
+        let mut secondary = Vec::new();
+
+        match &stmt.kind {
+            StatementKind::LocalDecl(variable) => {
+                self.declaration_spans
+                    .insert(variable.name.clone(), variable.span.clone());
+
+                secondary.push(Label {
+                    span: variable.span.clone(),
+                    message: format!(
+                        "variable declared here with type {}",
+                        variable.var_type
+                    ),
+                });
+            }
+
+            StatementKind::Assign { lhs, .. } => {
+                for target in lhs {
+                    match target {
+                        LVal::V(variable) => {
+                            self.declaration_spans.insert(
+                                variable.name.clone(),
+                                variable.span.clone(),
+                            );
+
+                            secondary.push(Label {
+                                span: variable.span.clone(),
+                                message: format!(
+                                    "variable declared here with type {}",
+                                    variable.var_type
+                                ),
+                            });
+                        }
+
+                        LVal::E(Expression {
+                            kind: ExpressionKind::Var(name),
+                            ..
+                        }) => {
+                            let declaration = self
+                                .declaration_spans
+                                .get(name)
+                                .zip(self.symtab.get_opt(name));
+
+                            if let Some((span, entry)) = declaration {
+                                secondary.push(Label {
+                                    span: span.clone(),
+                                    message: format!(
+                                        "variable declared here with type {}",
+                                        entry.t
+                                    ),
+                                });
+                            }
+                        }
+
+                        _ => {}
+                    }
+                }
+            }
+
+            StatementKind::Return(_) => {
+                if let Some(context) = &self.return_context {
+                    secondary.push(context.clone());
+                }
+            }
+
+            _ => {}
+        }
+
+        self.typecheck_statement_inner(stmt, ret_t)
+            .map_err(|error| {
+                let mut diagnostic = error.into_diagnostic();
+                diagnostic.secondary.extend(secondary);
+                TypeError::Diagnostic(diagnostic)
+            })
+    }
+
     /// Typechecks a statement, returning its [`StatementType`].
     ///
     /// `ret_t` is the expected return type of the enclosing function, passed
     /// down so that `return` statements can be checked against it.
     #[instrument(skip(self, ret_t), level = "debug")]
-    pub fn typecheck_statement(
+    fn typecheck_statement_inner(
         &mut self,
         stmt: &Statement,
         ret_t: &Type,
@@ -555,41 +736,31 @@ impl Typechecker {
         span: &logos::Span,
         ret_t: &Type,
     ) -> Result<StatementType, TypeError> {
-        let es_ty: Vec<Type> = es
+        let expression_types = es
             .iter()
-            .map(|e| self.typecheck_expression(e))
-            .collect::<Result<_, _>>()?;
-        // Function calls return tuples
-        let unfold_es_ty = Self::unfold_tuple_types(es_ty);
+            .map(|expression| self.typecheck_expression(expression))
+            .collect::<Result<Vec<_>, _>>()?;
 
-        let tuple_es_ty = Type::Tuple {
-            elems: unfold_es_ty,
+        let found = Type::Tuple {
+            elems: Self::unfold_tuple_types(expression_types),
         };
-        match (tuple_es_ty, ret_t) {
-            (Type::Tuple { elems: elems1 }, Type::Tuple { elems: ret_elems }) => {
-                if elems1.len() != ret_elems.len() {
-                    Err(TypeError::MismatchedTypes {
-                        msg: format!(
-                            "Return has wrong type!. Number of types do not match. Found {:?}",
-                            elems1
-                        ),
-                        expected: ret_t.clone(),
-                        span: span.clone(),
-                    })
-                } else if elems1 != *ret_elems {
-                    Err(TypeError::Generic {
-                        msg: format!(
-                            "One Return type does not match with the return statement. Found {:?}. Expected {:?}",
-                            elems1, ret_elems
-                        ),
-                        span: span.clone(),
-                    })
-                } else {
-                    Ok(StatementType::Void)
-                }
+
+        let return_span = match (es.first(), es.last()) {
+            (Some(first), Some(last)) => {
+                first.span.start..last.span.end
             }
-            _ => panic!("Internal Error: Provided Return Type was not a Tuple!"),
+            _ => span.clone(),
+        };
+
+        if found != *ret_t {
+            return Err(TypeError::MismatchedTypes {
+                msg: format!("Return values have type {found}"),
+                expected: ret_t.clone(),
+                span: return_span,
+            });
         }
+
+        Ok(StatementType::Void)
     }
 
     /// Typechecks a scalar variable declaration (no array dimensions).

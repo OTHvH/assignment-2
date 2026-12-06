@@ -13,6 +13,7 @@
 use core::panic;
 use std::fmt;
 
+use crate::diagnostics::{Diagnostic, Label, Severity};
 use crate::lexer::Lexer;
 use crate::types::Type;
 use crate::util::Merge;
@@ -39,6 +40,33 @@ impl ParserError {
         match self {
             ParserError::UnexpectedToken(_, _, span) => span,
             ParserError::InvalidExpression(_, _, span) => span,
+        }
+    }
+
+    pub fn to_diagnostic(&self) -> Diagnostic {
+        let (headline, message) = match self {
+            ParserError::UnexpectedToken(_, Token::Invalid(text), _) => {
+                (
+                    "lexical error",
+                    format!("Invalid token {text:?}"),
+                )
+            }
+
+            _ => (
+                "parsing failed",
+                self.to_string().trim().to_string(),
+            ),
+        };
+
+        Diagnostic {
+            severity: Severity::Error,
+            message: headline.to_string(),
+            primary: Label {
+                span: self.span().clone(),
+                message,
+            },
+            secondary: Vec::new(),
+            help: None,
         }
     }
 }
@@ -92,6 +120,7 @@ pub struct Parser<'a> {
     input_length: usize,
     loop_counter: usize,
     errors: Vec<ParserError>,
+    brace_depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -104,6 +133,7 @@ impl<'a> Parser<'a> {
             input_length: len,
             loop_counter: 0,
             errors: Vec::new(),
+            brace_depth: 0,
         }
     }
 
@@ -122,10 +152,20 @@ impl<'a> Parser<'a> {
     ///
     /// Panics if called at EOF.
     fn consume(&mut self) -> (Token, Span) {
-        match self.lexer.next() {
-            Some(s_tok) => s_tok.unwrap(),
+        let (token, span) = match self.lexer.next() {
+            Some(item) => item.unwrap(),
             None => panic!("Consume called on EOF"),
+        };
+
+        match &token {
+            Token::LBrace => self.brace_depth += 1,
+            Token::RBrace => {
+                self.brace_depth = self.brace_depth.saturating_sub(1);
+            }
+            _ => {}
         }
+
+        (token, span)
     }
 
     /// Peek at next token **without** advancing the Iterator.
@@ -210,14 +250,50 @@ impl<'a> Parser<'a> {
 
     pub fn parse_program(&mut self) -> PResult<Program> {
         let mut decls = Vec::new();
+
         while !self.is_eof() {
-            let decl = self.parse_declaration()?;
-            decls.push(decl);
-            // Semcolons automatically added by Lexer
-            self.expect(Token::Semicolon)?;
+            if *self.peek() == Token::Semicolon {
+                self.consume();
+                continue;
+            }
+
+            match self.parse_declaration() {
+                Ok(declaration) => {
+                    decls.push(declaration);
+
+                    if let Err(error) = self.expect(Token::Semicolon) {
+                        self.errors.push(error);
+                        self.synchronize_declaration();
+                    }
+                }
+                Err(error) => {
+                    self.errors.push(error);
+                    self.synchronize_declaration();
+                }
+            }
         }
 
         Ok(Program { decls })
+    }
+
+    fn synchronize_declaration(&mut self) {
+        while !self.is_eof() {
+            if self.brace_depth == 0 {
+                let starts_declaration = match self.peek() {
+                    Token::Record => true,
+                    Token::Var(_) => {
+                        matches!(self.peek_n(1), Token::LParen | Token::Colon)
+                    }
+                    _ => false,
+                };
+
+                if starts_declaration {
+                    return;
+                }
+            }
+
+            self.consume();
+        }
     }
 
     fn parse_declaration(&mut self) -> PResult<Declaration> {
@@ -367,6 +443,7 @@ impl<'a> Parser<'a> {
 
     fn parse_block(&mut self) -> PResult<Vec<Statement>> {
         let mut stmts = Vec::new();
+        let block_depth = self.brace_depth;
 
         while *self.peek() != Token::RBrace && !self.is_eof() {
             let start = self.peek_span().start;
@@ -377,7 +454,7 @@ impl<'a> Parser<'a> {
                     let span = start..error.span().end.max(start);
 
                     self.errors.push(error);
-                    self.synchronize_statement();
+                    self.synchronize_statement(block_depth);
 
                     stmts.push(Statement {
                         kind: StatementKind::Error,
@@ -390,22 +467,20 @@ impl<'a> Parser<'a> {
         Ok(stmts)
     }
 
-    fn synchronize_statement(&mut self) {
-        let mut brace_depth = 0usize;
-
+    fn synchronize_statement(&mut self, block_depth: usize) {
         while !self.is_eof() {
-            match self.peek() {
-                Token::LBrace => brace_depth += 1,
-                Token::RBrace if brace_depth == 0 => return,
-                Token::RBrace => brace_depth -= 1,
-                Token::Semicolon if brace_depth == 0 => {
-                    self.lexer.next();
+            match self.peek().clone() {
+                Token::RBrace if self.brace_depth <= block_depth => return,
+
+                Token::Semicolon if self.brace_depth == block_depth => {
+                    self.consume();
                     return;
                 }
-                _ => {}
-            }
 
-            self.lexer.next();
+                _ => {
+                    self.consume();
+                }
+            }
         }
     }
     // len: int = 100

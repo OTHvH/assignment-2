@@ -81,45 +81,44 @@ pub fn compile(
     let dump_dir = dump_dir.join(file_name_ext.to_string());
     let source_map = SourceMap::new(input.clone());
 
+    let mut error_count = 0usize;
+
     let mut ast = {
         let _parse_span = span!(Level::INFO, "Parsing").entered();
         let mut parser = parser::Parser::new(lexer);
 
         let result = parser.parse();
-        let mut errors = parser.take_errors();
+        for error in parser.take_errors() {
+            error
+                .to_diagnostic()
+                .emit(&source_map, &src.display().to_string())?;
+
+            error_count += 1;
+        }
 
         match result {
-            Ok(ast) if errors.is_empty() => ast,
-            result => {
-                if let Err(error) = result {
-                    errors.push(error);
-                }
+            Ok(ast) => ast,
+            Err(error) => {
+                error
+                    .to_diagnostic()
+                    .emit(&source_map, &src.display().to_string())?;
 
-                let error_count = errors.len();
-
-                for error in errors {
-                    let diagnostic = Diagnostic {
-                        severity: Severity::Error,
-                        message: "parsing failed".to_string(),
-                        primary: Label {
-                            span: error.span().clone(),
-                            message: error.to_string().trim().to_string(),
-                        },
-                        secondary: Vec::new(),
-                        help: None,
-                    };
-
-                    diagnostic.emit(&source_map, &src.display().to_string())?;
-                }
+                error_count += 1;
 
                 return Err(anyhow::anyhow!(
-                    "compilation stopped after {error_count} parsing error(s)"
+                    "compilation stopped after {error_count} error(s)"
                 ));
             }
         }
     };
 
     if stage == Stage::Parse {
+        if error_count > 0 {
+            return Err(anyhow::anyhow!(
+                "compilation stopped after {error_count} error(s)"
+            ));
+        }
+
         println!("{:?}", ast);
         return Ok(());
     }
@@ -131,11 +130,25 @@ pub fn compile(
         let _resolve_span = span!(Level::INFO, "Resolving").entered();
         let mut resolver = Resolver::new();
 
-        resolver.resolve(&mut ast).map_err(|e| {
-            let (line, col) = source_map.get_span_location(&e.span);
+        if let Err(error) = resolver.resolve(&mut ast) {
+            let diagnostic = Diagnostic {
+                severity: Severity::Error,
+                message: "name resolution failed".to_string(),
+                primary: Label {
+                    span: error.span,
+                    message: error.msg,
+                },
+                secondary: Vec::new(),
+                help: None,
+            };
 
-            anyhow::anyhow!("Resolving failed at {}:{}. {}", line, col, e.msg)
-        })?;
+            diagnostic.emit(&source_map, &src.display().to_string())?;
+            error_count += 1;
+
+            return Err(anyhow::anyhow!(
+                "compilation stopped after {error_count} error(s)"
+            ));
+        }
     }
 
     crate::log_separator!("Typechecking");
@@ -144,38 +157,17 @@ pub fn compile(
     let mut typechecker = Typechecker::new();
     let type_errors = typechecker.typecheck_all(&ast);
 
-    if !type_errors.is_empty() {
-        let error_count = type_errors.len();
+    for error in type_errors {
+        error
+            .into_diagnostic()
+            .emit(&source_map, &src.display().to_string())?;
 
-        for error in type_errors {
-            let (message, span) = match error {
-                crate::typecheck::TypeError::MismatchedTypes {
-                    msg,
-                    expected,
-                    span,
-                } => (format!("{msg}. Expected {expected}"), span),
+        error_count += 1;
+    }
 
-                crate::typecheck::TypeError::Generic { msg, span } => {
-                    (msg, span)
-                }
-            };
-
-            let diagnostic = Diagnostic {
-                severity: Severity::Error,
-                message: "type checking failed".to_string(),
-                primary: Label {
-                    span,
-                    message,
-                },
-                secondary: Vec::new(),
-                help: None,
-            };
-
-            diagnostic.emit(&source_map, &src.display().to_string())?;
-        }
-
+    if error_count > 0 {
         return Err(anyhow::anyhow!(
-            "compilation stopped after {error_count} type error(s)"
+            "compilation stopped after {error_count} error(s)"
         ));
     }
 

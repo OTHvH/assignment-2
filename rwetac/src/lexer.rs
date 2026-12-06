@@ -56,6 +56,7 @@ fn is_semicolon_candidate(tok: &Token) -> bool {
             | Token::TBool
             | Token::RBrack
             | Token::StringLiteral(_)
+            | Token::Invalid(_)
     )
 }
 
@@ -74,42 +75,41 @@ impl<'input> Iterator for Lexer<'input> {
     /// converted to [`Token::Semicolon`] (if the previous token is a
     /// semicolon candidate) or silently skipped.
     fn next(&mut self) -> Option<Self::Item> {
-        // Loop to find consecutive empty lines and remove them
-        // Other empty lines are needed for semicolon placement
-        loop {
-            let next_item = self.token_stream.next(); // unwrap Result<(Token, Span), _>
-            match next_item {
-                Some((token_res, span)) => {
-                    let token = token_res.ok()?;
+        if self.eof_emitted {
+            return None;
+        }
 
-                    // One last semicolon before eof if newline was omitted
-                    if token == Token::Eof && self.last_tok != Token::Eof {
-                        self.last_tok = Token::Eof;
+        loop {
+            match self.token_stream.next() {
+                Some((Ok(Token::Newline), span)) => {
+                    if is_semicolon_candidate(&self.last_tok) {
+                        self.last_tok = Token::Newline;
                         return Some(Ok((Token::Semicolon, span)));
                     }
-                    // Important because we only add semicolon if line was not completly empty!
-                    if token == Token::Newline {
-                        if is_semicolon_candidate(&self.last_tok) {
-                            // Insert a semicolon
-                            self.last_tok = Token::Newline;
-                            return Some(Ok((Token::Semicolon, span)));
-                        } else {
-                            // If it is not a semicolon candidate then we skip over it
-                            continue;
-                        }
+                }
+
+                Some((Ok(Token::Eof), _)) | None => {
+                    self.eof_emitted = true;
+
+                    if is_semicolon_candidate(&self.last_tok) {
+                        let span = self.input_length..self.input_length;
+                        return Some(Ok((Token::Semicolon, span)));
                     }
+
+                    return None;
+                }
+
+                Some((Ok(token), span)) => {
                     self.last_tok = token.clone();
                     return Some(Ok((token, span)));
                 }
-                _ => {
-                    if !self.eof_emitted {
-                        self.eof_emitted = true;
-                        if is_semicolon_candidate(&self.last_tok) {
-                            return Some(Ok((Token::Semicolon, Span { start: 0, end: 0 })));
-                        }
-                    } else {
-                        return None;
-                    }
+
+                Some((Err(_), span)) => {
+                    let text = self.token_stream.slice().to_string();
+                    let token = Token::Invalid(text);
+
+                    self.last_tok = token.clone();
+                    return Some(Ok((token, span)));
                 }
             }
         }

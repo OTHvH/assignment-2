@@ -1,0 +1,5 @@
+main(): int {
+    x: int = ;
+    flag: bool = 7
+    return 0
+}

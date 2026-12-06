@@ -1614,6 +1614,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unescaper",
+ "unicode-width",
  "wat",
 ]
 

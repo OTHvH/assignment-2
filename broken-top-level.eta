@@ -1,0 +1,6 @@
+bad: int = ;
+
+main(): int {
+    flag: bool = 7
+    return 0
+}
