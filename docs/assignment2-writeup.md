@@ -34,20 +34,20 @@ display alignment. The baseline is Assignment 1 revision
 Both compilers ran the same inputs with `--validate`; actual transcripts are
 saved in `diagnostics-comparison.md`.
 
-All 10 diagnostic smoke checks passed with the expected counts and unsuccessful
+All 10 smoke checks passed with expected counts and unsuccessful
 exit codes. The baseline stopped at its first error in nine cases and panicked
 on the lexical fixture. The current compiler reported both lexical errors and
-the later type mismatch without panicking. The assignment fixture additionally
+the later type mismatch without panicking. The assignment fixture
 labels the integer declaration behind an invalid boolean assignment. The
 tab-indented Unicode fixture displays four carets beneath `"界"`, and the
 missing-brace fixture shows an EOF caret at line 4, column 1.
 
 `cargo check -p rwetac` passed. Three valid programs passed semantic validation,
 compilation, and execution, returning 18 for arithmetic precedence, 10 for the
-`for` loop, and 1 for a false-condition `do/while`. However, `cargo test -p rwetac`
-could not compile `file_tests`: its match at `rwetac/tests/file_tests.rs:27` does
-not handle `TypeError::Diagnostic`. The existing suite therefore remains
-unverified.
+`for` loop, and 1 for a false-condition `do/while`. After updating helpers to
+inspect collected errors and reviewing snapshot changes, the full compiler
+suite passed with snapshot updates disabled: 76 tests passed, none failed, and
+two doctests were ignored. The typechecker target passed all 28 tests.
 
 ## Lessons and Limitations
 
@@ -59,6 +59,7 @@ counts, wide characters occupy multiple columns, and tabs depend on position.
 
 Recovery can discard declarations, and name resolution still stops at its first
 error. Expressions may stop at their first internal failure. Return labels use
-function-name spans. Count checks alone cannot prove diagnostic correctness or
+function-name spans. Some array diagnostics redundantly label the same range as
+both primary and secondary. Count checks alone cannot prove diagnostic correctness or
 all recovery paths; malformed nesting and broader regression coverage still
 need testing.

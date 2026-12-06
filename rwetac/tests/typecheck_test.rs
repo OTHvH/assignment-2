@@ -56,10 +56,18 @@ fn arr_lit_wrong() {
 fn assign_wrong_type() {
     let out = common::typecheck_stmt("x, y = 1 + 3, 4, 5");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Amount of Lvalues and rhs value mismatch. Lvals: [E(Expression { kind: Var(\"x\"), span: 0..1 }), E(Expression { kind: Var(\"y\"), span: 3..4 })], RVals: [Expression { kind: Binary(Add, Expression { kind: Int(1), span: 7..8 }, Expression { kind: Int(3), span: 11..12 }), span: 7..12 }, Expression { kind: Int(4), span: 14..15 }, Expression { kind: Int(5), span: 17..18 }]",
-        span: 0..18,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..18,
+                message: "Amount of Lvalues and rhs value mismatch. Lvals: [E(Expression { kind: Var(\"x\"), span: 0..1 }), E(Expression { kind: Var(\"y\"), span: 3..4 })], RVals: [Expression { kind: Binary(Add, Expression { kind: Int(1), span: 7..8 }, Expression { kind: Int(3), span: 11..12 }), span: 7..12 }, Expression { kind: Int(4), span: 14..15 }, Expression { kind: Int(5), span: 17..18 }]",
+            },
+            secondary: [],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -67,10 +75,18 @@ fn assign_wrong_type() {
 fn assign_wrong_type2() {
     let out = common::typecheck_stmt("a[2] = 1, 2");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Amount of Lvalues and rhs value mismatch. Lvals: [E(Expression { kind: Subscript(Expression { kind: Var(\"a\"), span: 0..1 }, Expression { kind: Int(2), span: 2..3 }), span: 0..4 })], RVals: [Expression { kind: Int(1), span: 7..8 }, Expression { kind: Int(2), span: 10..11 }]",
-        span: 0..11,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..11,
+                message: "Amount of Lvalues and rhs value mismatch. Lvals: [E(Expression { kind: Subscript(Expression { kind: Var(\"a\"), span: 0..1 }, Expression { kind: Int(2), span: 2..3 }), span: 0..4 })], RVals: [Expression { kind: Int(1), span: 7..8 }, Expression { kind: Int(2), span: 10..11 }]",
+            },
+            secondary: [],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -78,10 +94,18 @@ fn assign_wrong_type2() {
 fn assign_wrong_type3() {
     let out = common::typecheck_stmt("x = test(1,2)");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Amount of Lvalues and rhs value mismatch. Lvals: [E(Expression { kind: Var(\"x\"), span: 0..1 })], RVals: [Expression { kind: Call { name: \"test\", args: [Expression { kind: Int(1), span: 9..10 }, Expression { kind: Int(2), span: 11..12 }] }, span: 4..13 }]",
-        span: 0..13,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..13,
+                message: "Amount of Lvalues and rhs value mismatch. Lvals: [E(Expression { kind: Var(\"x\"), span: 0..1 })], RVals: [Expression { kind: Call { name: \"test\", args: [Expression { kind: Int(1), span: 9..10 }, Expression { kind: Int(2), span: 11..12 }] }, span: 4..13 }]",
+            },
+            secondary: [],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -89,10 +113,18 @@ fn assign_wrong_type3() {
 fn assign_wrong_type4() {
     let out = common::typecheck_stmt("2 = 6");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Not all expression on LHS are Lvalues. LVals : [E(Expression { kind: Int(2), span: 0..1 })]",
-        span: 0..5,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..5,
+                message: "Not all expression on LHS are Lvalues. LVals : [E(Expression { kind: Int(2), span: 0..1 })]",
+            },
+            secondary: [],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -148,10 +180,23 @@ fn arr_decl_correct_type() {
 fn arr_decl_wrong_type() {
     let out = common::typecheck_stmt("a : int[][4]");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "A specified dimension cannot follow after an unspecified one, Array a",
-        span: 0..12,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..12,
+                message: "A specified dimension cannot follow after an unspecified one, Array a",
+            },
+            secondary: [
+                Label {
+                    span: 0..12,
+                    message: "variable declared here with type int[][]",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -159,10 +204,23 @@ fn arr_decl_wrong_type() {
 fn arr_decl_wrong_type2() {
     let out = common::typecheck_stmt("a : int[4][][5]");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "A specified dimension cannot follow after an unspecified one, Array a",
-        span: 0..15,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..15,
+                message: "A specified dimension cannot follow after an unspecified one, Array a",
+            },
+            secondary: [
+                Label {
+                    span: 0..15,
+                    message: "variable declared here with type int[][][]",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -170,10 +228,23 @@ fn arr_decl_wrong_type2() {
 fn arr_decl_wrong_type3() {
     let out = common::typecheck_stmt("a : int[3] = {1,2}");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Cannot specify dimensions and initialize array. Not allowed.",
-        span: 0..10,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..10,
+                message: "Cannot specify dimensions and initialize array. Not allowed.",
+            },
+            secondary: [
+                Label {
+                    span: 0..10,
+                    message: "variable declared here with type int[]",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -181,10 +252,23 @@ fn arr_decl_wrong_type3() {
 fn arr_decl_wrong_type4() {
     let out = common::typecheck_stmt("a : int[true]");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Non-Int value used as Index into Array!, Array a",
-        span: 0..13,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..13,
+                message: "Non-Int value used as Index into Array!, Array a",
+            },
+            secondary: [
+                Label {
+                    span: 0..13,
+                    message: "variable declared here with type int[]",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -192,10 +276,23 @@ fn arr_decl_wrong_type4() {
 fn arr_decl_wrong_type5() {
     let out = common::typecheck_stmt("a : int[test(2, 3)]");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Non-Int value used as Index into Array!, Array a",
-        span: 0..19,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..19,
+                message: "Non-Int value used as Index into Array!, Array a",
+            },
+            secondary: [
+                Label {
+                    span: 0..19,
+                    message: "variable declared here with type int[]",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -203,15 +300,25 @@ fn arr_decl_wrong_type5() {
 fn arr_decl_wrong_type6() {
     let out = common::typecheck_stmt("b_arr : int[][] = {1,2}");
     assert_snapshot!(out, @r#"
-    Failure: MismatchedTypes {
-        msg: "Initializer has wrong type for the array. Found int[]",
-        expected: Array {
-            elem_type: Array {
-                elem_type: Int,
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 18..23,
+                message: "Initializer has wrong type for the array. Found int[]. Expected int[][]",
             },
+            secondary: [
+                Label {
+                    span: 0..15,
+                    message: "variable declared here with type int[][]",
+                },
+            ],
+            help: Some(
+                "Provide values compatible with the expected type int[][].",
+            ),
         },
-        span: 18..23,
-    }
+    )
     "#);
 }
 
@@ -232,7 +339,7 @@ fn if_guard_wrong_type() {
     let out = common::typecheck_stmt("if 2 {}");
     assert_snapshot!(out, @r#"
     Failure: MismatchedTypes {
-        msg: "Guard of If has to have Type bool. Found int",
+        msg: "Condition of if has type int",
         expected: Bool,
         span: 3..4,
     }
@@ -244,7 +351,7 @@ fn while_guard_wrong_type() {
     let out = common::typecheck_stmt("while 2 {}");
     assert_snapshot!(out, @r#"
     Failure: MismatchedTypes {
-        msg: "Guard of While has to have Type bool. Found int",
+        msg: "Condition of while has type int",
         expected: Bool,
         span: 6..7,
     }

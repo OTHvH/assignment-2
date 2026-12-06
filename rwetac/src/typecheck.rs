@@ -166,6 +166,10 @@ impl Typechecker {
         }
     }
 
+    pub fn take_errors(&mut self) -> Vec<TypeError> {
+        std::mem::take(&mut self.errors)
+    }
+
     /// Entry point: typechecks an entire program.
     ///
     /// First registers all top-level names, then checks each declaration body.

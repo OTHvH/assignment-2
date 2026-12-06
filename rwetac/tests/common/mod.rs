@@ -70,11 +70,36 @@ pub fn setup(input: &str) -> Env<'_> {
 
 pub fn typecheck_stmt(input: &str) -> String {
     let mut env = setup(input);
-    let ast = env.parser.parse_statement().unwrap();
-    match env.tchecker.typecheck_statement(&ast, &Type::Bool) {
-        Ok(_) => panic!("Typechecking succeded unexpectedly"),
-        Err(e) => format!("Failure: {:#?}", e),
+
+    let ast = env
+        .parser
+        .parse_statement()
+        .expect("Semantic fixture failed to parse");
+
+    let parse_errors = env.parser.take_errors();
+
+    assert!(
+        parse_errors.is_empty(),
+        "Semantic fixture contains syntax errors: {parse_errors:#?}"
+    );
+
+    let result = env.tchecker.typecheck_statement(&ast, &Type::Bool);
+    let mut errors = env.tchecker.take_errors();
+
+    if let Err(error) = result {
+        errors.push(error);
     }
+
+    assert!(
+        !errors.is_empty(),
+        "Invalid semantic fixture produced no errors"
+    );
+
+    errors
+        .into_iter()
+        .map(|error| format!("Failure: {error:#?}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn typecheck_expr(input: &str) -> String {
@@ -97,9 +122,28 @@ pub fn typecheck_expr_succeed(input: &str) -> String {
 
 pub fn typecheck_stmt_succeed(input: &str) -> String {
     let mut env = setup(input);
-    let ast = env.parser.parse_statement().unwrap();
-    match env.tchecker.typecheck_statement(&ast, &Type::Bool) {
-        Ok(_) => "Ok(())".to_string(),
-        Err(_) => panic!("Typechecking failed unexpectedly"),
-    }
+
+    let ast = env
+        .parser
+        .parse_statement()
+        .expect("Valid fixture failed to parse");
+
+    let parse_errors = env.parser.take_errors();
+
+    assert!(
+        parse_errors.is_empty(),
+        "Valid fixture contains syntax errors: {parse_errors:#?}"
+    );
+
+    let result = env.tchecker.typecheck_statement(&ast, &Type::Bool);
+    let errors = env.tchecker.take_errors();
+
+    assert!(
+        errors.is_empty(),
+        "Valid fixture produced type errors: {errors:#?}"
+    );
+
+    result.expect("Valid fixture returned a type error");
+
+    "Ok(())".to_string()
 }

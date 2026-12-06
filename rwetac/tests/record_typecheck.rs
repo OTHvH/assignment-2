@@ -6,10 +6,23 @@ mod common;
 fn record_not_mem() {
     let out = common::typecheck_stmt("a : int = p.z");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Field z does not exist in Record Point",
-        span: 10..13,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 10..13,
+                message: "Field z does not exist in Record Point",
+            },
+            secondary: [
+                Label {
+                    span: 0..7,
+                    message: "variable declared here with type int",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -17,10 +30,23 @@ fn record_not_mem() {
 fn record_not_mem2() {
     let out = common::typecheck_stmt("a : int = p.x.z");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Expression in Dot has to be Record Type!",
-        span: 10..15,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 10..15,
+                message: "Expression in Dot has to be Record Type!",
+            },
+            secondary: [
+                Label {
+                    span: 0..7,
+                    message: "variable declared here with type int",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 
@@ -41,10 +67,23 @@ fn record_not_mem2() {
 fn record_wrong_init() {
     let out = common::typecheck_stmt("p : Point = Point()");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Number of arguments provided does not fit with function type.\n Function Point Param Type : [Int, Int] and Arguments []",
-        span: 12..19,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 12..19,
+                message: "Number of arguments provided does not fit with function type.\n Function Point Param Type : [Int, Int] and Arguments []",
+            },
+            secondary: [
+                Label {
+                    span: 0..9,
+                    message: "variable declared here with type Point",
+                },
+            ],
+            help: None,
+        },
+    )
     "#);
 }
 #[test]
@@ -57,10 +96,18 @@ fn record_correct_init2() {
 fn record_wrong_assign() {
     let out = common::typecheck_stmt("p.x = true");
     assert_snapshot!(out, @r#"
-    Failure: Generic {
-        msg: "Types of LHS and RHS are mismatched. LHS: [Int] RHS: [Bool]",
-        span: 0..10,
-    }
+    Failure: Diagnostic(
+        Diagnostic {
+            severity: Error,
+            message: "type checking failed",
+            primary: Label {
+                span: 0..10,
+                message: "Types of LHS and RHS are mismatched. LHS: [Int] RHS: [Bool]",
+            },
+            secondary: [],
+            help: None,
+        },
+    )
     "#);
 }
 
