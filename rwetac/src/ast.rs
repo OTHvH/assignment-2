@@ -45,6 +45,7 @@ pub enum UnaryOp {
 /// does not require destructuring the span every time.
 #[derive(Debug)]
 pub enum ExpressionKind {
+    Error,
     Var(String),
     Int(i64),
     Bool(bool),

@@ -46,10 +46,16 @@ Every AST node carries a `Span` for error reporting.
 A hand-written recursive descent parser that consumes the token stream and produces the AST.
 It uses Pratt parsing (precedence climbing) for expressions via `parse_expression(min_bp)`.
 
-The parser provides helpful error messages by reporting the unexpected token together with its source location. 
-`expect()` consumes the next token and verifies it matches a given kind, returning its `Span` on success or a `ParserError` on failure.
+The parser reports unexpected tokens with their source locations. `expect()`
+peeks at the next token and consumes it only if it matches. On a mismatch, it
+returns a `ParserError` and leaves the token in place so recovery can still use
+a delimiter such as `}` to close the block.
 
-**Design Decision:** Parsing never panics. All errors are returned as `ParserError` variants and surfaced to the user with line and column information via the `SourceMap`.
+When an expression fails at a delimiter its caller expects, the parser records
+the error and inserts an `ExpressionKind::Error` node. If the statement itself
+cannot be recovered, the parser skips to a statement boundary using the current
+brace depth and inserts a `StatementKind::Error` node. At file scope it can
+resume at the next declaration.
 
 ### `resolver.rs`
 
@@ -145,8 +151,11 @@ Small helper functions used across the compiler (e.g., `extend_file_name` for de
 
 ### Error Handling
 
-Errors never panic the compiler (except for internal invariant violations, which use `panic!`). 
-Each phase returns a `Result`, and errors are mapped to source locations using the `SourceMap` before being displayed to the user.
+The driver collects parser errors and runs semantic checks on the recovered
+tree if name resolution succeeds. The type checker can report errors from
+multiple statements and functions. The diagnostic renderer uses the `SourceMap`
+to show source locations, and the driver stops before code generation if any
+errors were reported.
 
 ### Testing
 

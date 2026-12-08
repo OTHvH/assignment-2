@@ -98,7 +98,7 @@ def main():
             report.append(f"### After\n\nExit status `{after_exit}`\n\n")
             report.append(f"```text\n{after}\n```\n\n")
 
-    output = ROOT / "diagnostics-comparison.md"
+    output = ROOT / "compaison_assign1.md"
     output.write_text("".join(report), encoding="utf-8")
 
     print(f"Comparison saved to {output}")

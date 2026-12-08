@@ -1,5 +1,6 @@
 use std::{fs, path::Path};
 
+use rwetac::ast::{Declaration, ExpressionKind, StatementKind};
 use rwetac::{lexer, parser, resolver, typecheck};
 
 fn run_invalid_case(src: &str) -> String {
@@ -57,6 +58,84 @@ fn run_invalid_case_type(src: &str) -> String {
         .map(|error| format!("Failure: {error}"))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[test]
+fn malformed_expressions_preserve_declarations_and_later_errors() {
+    let src = "\
+main(): int {
+    x: int = ;
+    x = ;
+    y: int = (1 + );
+    flag: bool = 7
+    return x + y
+}";
+    let mut parser = parser::Parser::new(lexer::Lexer::new(src));
+    let mut program = parser.parse().unwrap();
+    assert_eq!(parser.take_errors().len(), 3);
+
+    let Declaration::FunDecl(main) = &program.decls[0] else {
+        panic!("Expected a function declaration");
+    };
+    for index in [0, 2] {
+        let StatementKind::LocalDecl(variable) = &main.body.stmts[index].kind else {
+            panic!("Expected a local variable declaration");
+        };
+        assert!(matches!(
+            variable.init.as_ref().unwrap().kind,
+            ExpressionKind::Error
+        ));
+    }
+
+    resolver::Resolver::new().resolve(&mut program).unwrap();
+    let errors = typecheck::Typechecker::new().typecheck_all(&program);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors[0].to_string(),
+        "Initializer has wrong type. Found int. Expected bool"
+    );
+}
+
+#[test]
+fn invalid_input_reports_type_errors_instead_of_crashing() {
+    let cases = [
+        (
+            "main(): int { x: int = 1; return x(); }\n",
+            "Cannot call a value of type int",
+        ),
+        (
+            "main(): int { x: int = 1; x(); return 0; }\n",
+            "Cannot call a value of type int",
+        ),
+        (
+            "main(p: Missing): int { return p.x; }\n",
+            "Unknown record type Missing",
+        ),
+        (
+            "main(): int { p: Missing; return 0; }\n",
+            "Unknown record type Missing",
+        ),
+        (
+            "f(): int { return 1; }\nmain(): int { return f; }\n",
+            "f must be called to be used as a value",
+        ),
+        (
+            "n: int = 1 + 2;\nmain(): int { return n; }\n",
+            "A global initializer must be an integer or boolean literal",
+        ),
+        (
+            "a: int[2];\nmain(): int { return length(a); }\n",
+            "Global arrays cannot specify dimensions; assign an array inside a function",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        assert_eq!(
+            run_invalid_case_type(source),
+            format!("Failure: {expected}"),
+            "{source}"
+        );
+    }
 }
 
 #[test]

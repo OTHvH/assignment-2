@@ -497,7 +497,7 @@ impl<'a> Parser<'a> {
         while *self.peek() == Token::LBrack {
             self.consume(); // [
             let dim_expr = if *self.peek() != Token::RBrack {
-                Some(self.parse_expression(0)?) // parse e.g. 3, n, etc.
+                Some(self.parse_recoverable_expression(&[Token::RBrack])?)
             } else {
                 None
             };
@@ -517,7 +517,7 @@ impl<'a> Parser<'a> {
         let init = match self.peek() {
             Token::Equal => {
                 self.consume();
-                Some(self.parse_expression(0)?)
+                Some(self.parse_recoverable_expression(&[Token::Semicolon])?)
             }
             _ => None,
         };
@@ -560,7 +560,8 @@ impl<'a> Parser<'a> {
                                 let (init, init_span) = match self.peek() {
                                     Token::Equal => {
                                         self.consume();
-                                        let expr = self.parse_expression(0)?;
+                                        let expr =
+                                            self.parse_recoverable_expression(&[Token::Semicolon])?;
                                         let expr_span = expr.span.clone();
                                         (Some(expr), expr_span)
                                     }
@@ -583,9 +584,12 @@ impl<'a> Parser<'a> {
                             // Need to parse equal and rhs
                             self.expect(Token::Equal)?;
                             // Relies on Semicolon
-                            let rhs = self.parse_sep_list_comma(Token::Semicolon, |p| {
-                                p.parse_expression(0)
+                            let mut rhs = self.parse_sep_list_comma(Token::Semicolon, |p| {
+                                p.parse_recoverable_expression(&[Token::Comma, Token::Semicolon])
                             })?;
+                            if rhs.is_empty() {
+                                rhs.push(self.parse_recoverable_expression(&[Token::Semicolon])?);
+                            }
                             self.expect(Token::Semicolon)?;
                             let span_start = lvals.first().unwrap().span();
                             let span_last = rhs.last().unwrap().span.clone();
@@ -637,7 +641,9 @@ impl<'a> Parser<'a> {
     fn parse_return(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::Return)?;
         // Relies on Semicolon
-        let es = self.parse_sep_list_comma(Token::Semicolon, |p| p.parse_expression(0))?;
+        let es = self.parse_sep_list_comma(Token::Semicolon, |p| {
+            p.parse_recoverable_expression(&[Token::Comma, Token::Semicolon])
+        })?;
         self.expect(Token::Semicolon)?;
         let kind = StatementKind::Return(es);
         Ok(Statement {
@@ -674,7 +680,7 @@ impl<'a> Parser<'a> {
         while *self.peek() == Token::LBrack {
             self.consume(); // [
             let dim_expr = if *self.peek() != Token::RBrack {
-                Some(self.parse_expression(0)?) // parse e.g. 3, n, etc.
+                Some(self.parse_recoverable_expression(&[Token::RBrack])?)
             } else {
                 None
             };
@@ -703,7 +709,7 @@ impl<'a> Parser<'a> {
         debug!("Parsing procedure");
         let (name, span_name) = self.expect_id()?;
         self.expect(Token::LParen)?;
-        let args = self.parse_sep_list_comma(Token::RParen, |p| p.parse_expression(0))?;
+        let args = self.parse_call_args()?;
         let span_end = self.expect(Token::RParen)?;
         self.expect(Token::Semicolon)?;
         let kind = StatementKind::Procedure { name, args };
@@ -715,7 +721,7 @@ impl<'a> Parser<'a> {
 
     fn parse_while(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::While)?;
-        let guard = self.parse_expression(0)?;
+        let guard = self.parse_recoverable_expression(&[Token::Semicolon, Token::LBrace])?;
         // Consume optional semicolon that lexer inserted after single-line condition
         if *self.peek() == Token::Semicolon {
             self.consume();
@@ -755,7 +761,7 @@ impl<'a> Parser<'a> {
                 span: span_for.clone(),
             }
         } else {
-            let expr = self.parse_expression(0)?;
+            let expr = self.parse_recoverable_expression(&[Token::Semicolon])?;
             self.expect(Token::Semicolon)?;
             expr
         };
@@ -834,7 +840,7 @@ impl<'a> Parser<'a> {
         if matches!(self.peek(), Token::Var(_)) && self.peek_n(1) == Token::LParen {
             let (name, span_name) = self.expect_id()?;
             self.expect(Token::LParen)?;
-            let args = self.parse_sep_list_comma(Token::RParen, |p| p.parse_expression(0))?;
+            let args = self.parse_call_args()?;
             let span_end = self.expect(Token::RParen)?;
             return Ok(Some(Statement {
                 kind: StatementKind::Procedure { name, args },
@@ -845,11 +851,15 @@ impl<'a> Parser<'a> {
         // Assignment: e.g. i = i + 1 or i, j = i + 1, j - 1
         let lvals = self.parse_lvals()?;
         self.expect(Token::Equal)?;
-        let mut rhs = Vec::new();
-        rhs.push(self.parse_expression(0)?);
+        let boundaries = if has_paren {
+            [Token::Comma, Token::RParen, Token::Semicolon]
+        } else {
+            [Token::Comma, Token::LBrace, Token::Semicolon]
+        };
+        let mut rhs = vec![self.parse_recoverable_expression(&boundaries)?];
         while *self.peek() == Token::Comma {
             self.consume();
-            rhs.push(self.parse_expression(0)?);
+            rhs.push(self.parse_recoverable_expression(&boundaries)?);
         }
         let span_start = lvals.first().unwrap().span();
         let span_last = rhs.last().unwrap().span.clone();
@@ -870,7 +880,7 @@ impl<'a> Parser<'a> {
         }
 
         self.expect(Token::While)?;
-        let cond = self.parse_expression(0)?;
+        let cond = self.parse_recoverable_expression(&[Token::Semicolon, Token::RBrace])?;
         let span_end = cond.span.clone();
 
         // Consume optional semicolon after `while (cond)`
@@ -946,7 +956,7 @@ impl<'a> Parser<'a> {
 
     fn parse_if(&mut self) -> PResult<Statement> {
         let span_key = self.expect(Token::If)?;
-        let guard = self.parse_expression(0)?;
+        let guard = self.parse_recoverable_expression(&[Token::Semicolon, Token::LBrace])?;
         // Consume optional semicolon that lexer inserted after single-line condition
         if *self.peek() == Token::Semicolon {
             self.consume();
@@ -966,6 +976,27 @@ impl<'a> Parser<'a> {
         Ok(Statement {
             kind,
             span: span_key,
+        })
+    }
+
+    fn parse_recoverable_expression(&mut self, boundaries: &[Token]) -> PResult<Expression> {
+        let brace_depth = self.brace_depth;
+        match self.parse_expression(0) {
+            Err(error) if self.brace_depth == brace_depth && boundaries.contains(self.peek()) => {
+                let span = error.span().clone();
+                self.errors.push(error);
+                Ok(Expression {
+                    kind: ExpressionKind::Error,
+                    span,
+                })
+            }
+            result => result,
+        }
+    }
+
+    fn parse_call_args(&mut self) -> PResult<Vec<Expression>> {
+        self.parse_sep_list_comma(Token::RParen, |p| {
+            p.parse_recoverable_expression(&[Token::Comma, Token::RParen])
         })
     }
 
@@ -1038,7 +1069,7 @@ impl<'a> Parser<'a> {
                 //a[]
                 Token::LBrack => {
                     self.consume();
-                    let idx = self.parse_expression(0)?;
+                    let idx = self.parse_recoverable_expression(&[Token::RBrack])?;
                     let span_end = self.expect(Token::RBrack)?;
                     let expr_span = expr.span.clone();
                     let kind = ExpressionKind::Subscript(Box::new(expr), Box::new(idx));
@@ -1061,8 +1092,7 @@ impl<'a> Parser<'a> {
                 // function call
                 Token::LParen => {
                     self.consume();
-                    let args =
-                        self.parse_sep_list_comma(Token::RParen, |p| p.parse_expression(0))?;
+                    let args = self.parse_call_args()?;
                     let span_end = self.expect(Token::RParen)?;
                     if let ExpressionKind::Var(name) = expr.kind {
                         let kind = ExpressionKind::Call { name, args };
@@ -1197,7 +1227,7 @@ impl<'a> Parser<'a> {
             Token::True => (ExpressionKind::Bool(true), span_tok),
             Token::False => (ExpressionKind::Bool(false), span_tok),
             Token::LParen => {
-                let expr = self.parse_expression(0)?;
+                let expr = self.parse_recoverable_expression(&[Token::RParen])?;
                 let span_rparen = self.expect(Token::RParen)?;
                 (expr.kind, span_tok.merge(&span_rparen))
             }
@@ -1218,7 +1248,9 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_array_literal(&mut self) -> PResult<Expression> {
-        let elems = self.parse_sep_list_comma_trailing(Token::RBrace, |p| p.parse_expression(0))?;
+        let elems = self.parse_sep_list_comma_trailing(Token::RBrace, |p| {
+            p.parse_recoverable_expression(&[Token::Comma, Token::RBrace])
+        })?;
         let span_end = self.expect(Token::RBrace)?;
         Ok(Expression {
             kind: ExpressionKind::ArrayLit(elems),

@@ -61,6 +61,7 @@ impl WtacGen {
         e: &ast::Expression,
     ) -> (Vec<W::Instruction>, W::Value) {
         match &e.kind {
+            ast::ExpressionKind::Error => unreachable!("expressions with syntax errors are not lowered"),
             ast::ExpressionKind::Int(i) => (vec![], W::Value::Imm(*i, W::WType::I64)),
             ast::ExpressionKind::Bool(true) => (vec![], W::Value::Imm(1, W::WType::I32)),
             ast::ExpressionKind::Bool(false) => (vec![], W::Value::Imm(0, W::WType::I32)),

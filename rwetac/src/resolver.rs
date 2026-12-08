@@ -450,7 +450,7 @@ impl Resolver {
                 }
                 args.iter_mut().try_for_each(|e| self.resolve_expr(e))?;
             }
-            _ => (),
+            ExpressionKind::Error | ExpressionKind::Int(_) | ExpressionKind::Bool(_) => (),
         }
         Ok(())
     }

@@ -70,6 +70,7 @@ pub enum TypeError {
     /// A general type error without a single expected type.
     Generic { msg: String, span: logos::Span },
     Diagnostic(Diagnostic),
+    RecoveredExpression(logos::Span),
 }
 
 impl std::fmt::Display for TypeError {
@@ -81,6 +82,7 @@ impl std::fmt::Display for TypeError {
             TypeError::MismatchedTypes { msg, .. } | TypeError::Generic { msg, .. } => {
                 write!(f, "{}", msg)
             }
+            TypeError::RecoveredExpression(_) => write!(f, "Invalid expression"),
         }
     }
 }
@@ -109,6 +111,7 @@ impl TypeError {
             TypeError::Generic { msg, span } => (msg, span, None),
 
             TypeError::Diagnostic(diagnostic) => return diagnostic,
+            TypeError::RecoveredExpression(span) => ("Invalid expression".to_string(), span, None),
         };
 
         Diagnostic {
@@ -167,6 +170,8 @@ impl Typechecker {
     }
 
     pub fn take_errors(&mut self) -> Vec<TypeError> {
+        self.errors
+            .retain(|error| !matches!(error, TypeError::RecoveredExpression(_)));
         std::mem::take(&mut self.errors)
     }
 
@@ -208,7 +213,7 @@ impl Typechecker {
             }
         }
 
-        std::mem::take(&mut self.errors)
+        self.take_errors()
     }
 
     /// Registers a top-level declaration (function signature or record type)
@@ -241,26 +246,29 @@ impl Typechecker {
                     });
                 }
                 self.symtab.add_global_var(name.clone(), var_type.clone());
-                match init
-                    .as_ref()
-                    .map(|e| self.typecheck_expression(e))
-                    .transpose()?
-                {
-                    Some(t) => {
-                        if t != *var_type {
-                            return Err(TypeError::MismatchedTypes {
-                                msg: "Type of global and its initializer mismatch".to_string(),
-                                expected: var_type.clone(),
-                                span: span.clone(),
-                            });
-                        }
-                        Ok(())
+                if let Some(init) = init {
+                    if self.typecheck_expression(init)? != *var_type {
+                        return Err(TypeError::MismatchedTypes {
+                            msg: "Type of global and its initializer mismatch".to_string(),
+                            expected: var_type.clone(),
+                            span: init.span.clone(),
+                        });
                     }
-                    None => Ok(()),
+                    if !matches!(init.kind, ExpressionKind::Int(_) | ExpressionKind::Bool(_)) {
+                        return Err(TypeError::Generic {
+                            msg: "A global initializer must be an integer or boolean literal"
+                                .to_string(),
+                            span: init.span.clone(),
+                        });
+                    }
                 }
+                Ok(())
             }
             // Array globals
             Declaration::Global(vd) => {
+                self.check_declared_type(&vd.var_type, &vd.span)?;
+                self.symtab
+                    .add_global_var(vd.name.clone(), vd.var_type.clone());
                 if vd.init.is_some() {
                     return Err(TypeError::Generic {
                         msg: format!(
@@ -272,12 +280,35 @@ impl Typechecker {
                 }
 
                 self.typecheck_arr_decl(vd)?;
-                self.symtab
-                    .add_global_var(vd.name.clone(), vd.var_type.clone());
+                if let Some(dimension) = vd.dims.iter().flatten().next() {
+                    return Err(TypeError::Generic {
+                        msg: "Global arrays cannot specify dimensions; assign an array inside a function"
+                            .to_string(),
+                        span: dimension.span.clone(),
+                    });
+                }
                 Ok(())
             }
             Declaration::FunDecl(function) => self.typecheck_fun(function),
             Declaration::RecordDecl(rec) => self.check_record_cycles(rec),
+        }
+    }
+
+    fn check_declared_type(&self, ty: &Type, span: &logos::Span) -> TypeResult {
+        match ty {
+            Type::Array { elem_type } => self.check_declared_type(elem_type, span),
+            Type::Record(name)
+                if !matches!(
+                    self.symtab.get_opt(name),
+                    Some(Entry { attr: Attr::Record(_), .. })
+                ) =>
+            {
+                Err(TypeError::Generic {
+                    msg: format!("Unknown record type {name}"),
+                    span: span.clone(),
+                })
+            }
+            _ => Ok(()),
         }
     }
 
@@ -389,6 +420,10 @@ impl Typechecker {
             } => (param_types, ret_type),
             _ => panic!("Internal Error: Function has non-function type"),
         };
+
+        for ty in params_t.iter().chain(ret_t) {
+            self.check_declared_type(ty, &fun.span)?;
+        }
 
         let check_old = |old_entry: &Entry| {
             if old_entry.t != fun.f_type {
@@ -658,6 +693,9 @@ impl Typechecker {
 
         self.typecheck_statement_inner(stmt, ret_t)
             .map_err(|error| {
+                if matches!(error, TypeError::RecoveredExpression(_)) {
+                    return error;
+                }
                 let mut diagnostic = error.into_diagnostic();
                 diagnostic.secondary.extend(secondary);
                 TypeError::Diagnostic(diagnostic)
@@ -680,6 +718,7 @@ impl Typechecker {
             StatementKind::LocalDecl(vd) => {
                 self.symtab
                     .add_local_var(vd.name.clone(), vd.var_type.clone());
+                self.check_declared_type(&vd.var_type, &vd.span)?;
                 if vd.dims.is_empty() {
                     self.typecheck_scalar_decl(vd)
                 } else {
@@ -826,15 +865,23 @@ impl Typechecker {
             });
         }
 
-        let lhs_t: Vec<Type> = lhs
-            .iter()
-            .map(|s| self.typecheck_lval(s))
-            .collect::<Result<_, _>>()?;
+        let mut lhs_t = Vec::with_capacity(lhs.len());
+        let mut recovery = None;
+        for target in lhs {
+            match self.typecheck_lval(target) {
+                Ok(ty) => lhs_t.push(ty),
+                Err(error @ TypeError::RecoveredExpression(_)) => recovery = Some(error),
+                Err(error) => return Err(error),
+            }
+        }
 
         let rhs_t: Vec<Type> = rhs
             .iter()
             .map(|e| self.typecheck_expression(e))
             .collect::<Result<_, _>>()?;
+        if let Some(error) = recovery {
+            return Err(error);
+        }
         let rhs_t_unfolded = Self::unfold_tuple_types(rhs_t);
         if lhs_t.len() != rhs_t_unfolded.len() {
             return Err(TypeError::Generic {
@@ -956,6 +1003,7 @@ impl Typechecker {
                 // add to symbol table
                 self.symtab
                     .add_local_var(vd.name.clone(), vd.var_type.clone());
+                self.check_declared_type(&vd.var_type, &vd.span)?;
                 Ok(vd.var_type.clone())
             }
         }
@@ -965,8 +1013,18 @@ impl Typechecker {
     //#[instrument(skip(self), level = "debug")]
     pub fn typecheck_expression(&mut self, expr: &Expression) -> Result<Type, TypeError> {
         let e = match &expr.kind {
+            ExpressionKind::Error => return Err(TypeError::RecoveredExpression(expr.span.clone())),
             ExpressionKind::Var(name) => {
                 match self.symtab.get_opt(name) {
+                    Some(Entry {
+                        attr: Attr::Fun { .. } | Attr::Record(_),
+                        ..
+                    }) => {
+                        return Err(TypeError::Generic {
+                            msg: format!("{name} must be called to be used as a value"),
+                            span: expr.span.clone(),
+                        });
+                    }
                     Some(entry) => entry.t.clone(),
                     None => {
                         return Err(TypeError::Generic {
@@ -1051,8 +1109,11 @@ impl Typechecker {
             ExpressionKind::Dot(e, field) => {
                 let e_ty = self.typecheck_expression(e)?;
                 if let Type::Record(name) = e_ty {
-                    match self.symtab.get_attr(&name) {
-                        Attr::Record(rec_entry) => match rec_entry.find(field) {
+                    match self.symtab.get_opt(&name) {
+                        Some(Entry {
+                            attr: Attr::Record(rec_entry),
+                            ..
+                        }) => match rec_entry.find(field) {
                             Some(md) => md.member_t.clone(),
                             None => {
                                 return Err(TypeError::Generic {
@@ -1064,7 +1125,12 @@ impl Typechecker {
                                 });
                             }
                         },
-                        _ => panic!("Internal Error: Record with non- record attribute"),
+                        _ => {
+                            return Err(TypeError::Generic {
+                                msg: format!("Unknown record type {name}"),
+                                span: e.span.clone(),
+                            });
+                        }
                     }
                 } else {
                     return Err(TypeError::Generic {
@@ -1113,20 +1179,20 @@ impl Typechecker {
             .iter()
             .map(|arg| self.typecheck_expression(arg))
             .collect::<Result<_, _>>()?;
-        let (param_t, ret_t) = match self.symtab.get(name) {
-            Entry {
+        let (param_t, ret_t) = match self.symtab.get_opt(name) {
+            Some(Entry {
                 t:
                     Type::FunType {
                         param_types,
                         ret_type,
                     },
                 attr: Attr::Fun { .. },
-            } => (param_types, ret_type),
+            }) => (param_types, ret_type),
             // Record Constructor!
-            Entry {
+            Some(Entry {
                 t,
                 attr: Attr::Record(rec_entry),
-            } => {
+            }) => {
                 let mut param_types = Vec::new();
                 for (_, mem_entry) in &rec_entry.members {
                     param_types.push(mem_entry.member_t.clone());
@@ -1135,11 +1201,18 @@ impl Typechecker {
                 (&param_types.clone(), &vec![t.clone()])
             }
 
-            Entry {
-                t: Type::FunType { .. },
-                ..
-            } => panic!("Internal Error: Function has non-function and non-record attribute!"),
-            _ => panic!("Function has non-function Type!"),
+            Some(entry) => {
+                return Err(TypeError::Generic {
+                    msg: format!("Cannot call a value of type {}", entry.t),
+                    span: span.clone(),
+                });
+            }
+            None => {
+                return Err(TypeError::Generic {
+                    msg: format!("No type information is available for callable {name}"),
+                    span: span.clone(),
+                });
+            }
         };
         if param_t.len() != args.len() {
             return Err(TypeError::Generic {
